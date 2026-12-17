@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appart Berlin – notre liste</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light;--y:#ffd400;--ink:#121a21;--mut:#5b6670;--line:#e3e6e9;--bg:#ffffff;--card:#f6f7f8;
+  --bleu:#1f6fd1;--vert:#1e9e57}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Archivo,system-ui,-apple-system,sans-serif;display:flex;flex-direction:column}
+button,select,input,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* En-tête */
+header{background:var(--y);padding:12px 18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header h1{margin:0;font-size:26px;font-stretch:115%;font-weight:800;line-height:1.05;margin-right:auto}
+header h1 small{display:block;font-size:13px;font-weight:500;font-stretch:100%;margin-top:3px}
+.btn{border:0;border-radius:10px;padding:9px 14px;min-height:40px;font-weight:700;cursor:pointer;background:var(--ink);color:var(--y)}
+.btn.s{background:rgba(18,26,33,.1);color:var(--ink)}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--bleu);outline-offset:2px}
+
+/* Onglets : Nouvelles (sans ta note) / Toutes */
+.onglets{display:flex;gap:4px;padding:0 18px;border-bottom:1px solid var(--line);background:#fff}
+.onglets button{border:0;background:none;padding:12px 14px 10px;font-weight:700;font-size:15px;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent;margin-bottom:-1px}
+.onglets button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.onglets .n{display:inline-block;min-width:22px;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--card);font-size:12.5px;text-align:center}
+.onglets [data-onglet=nouvelles] .n{background:var(--y);color:var(--ink)}
+.onglets button:focus-visible{outline:3px solid var(--bleu);outline-offset:-3px;border-radius:6px}
+
+/* Corps : la liste en grand ; la carte, juste pour situer, flotte en bas à droite */
+.main{flex:1;display:flex;flex-direction:column;min-height:0}
+#liste{flex:1;min-height:0;overflow-y:auto;padding:12px 16px calc(var(--carte-h) + 64px);display:flex;flex-direction:column;gap:10px;background:#fafafa}
+#liste>*{width:100%;max-width:1200px;margin-inline:auto;flex:none}
+:root{--carte-w:clamp(240px,28vw,380px);--carte-h:clamp(180px,21vw,270px)}
+#carteBox{position:fixed;right:16px;bottom:16px;z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#carte{width:var(--carte-w);height:var(--carte-h);border-radius:14px;overflow:hidden;border:2px solid #fff;box-shadow:0 8px 28px rgba(0,0,0,.3);background:#e9ecef}
+#carteBox:not(.ouverte) #carte,#carteBox:not(.ouverte) #grandeCarte{display:none}
+#carteBox.grande #carte{width:min(1100px,calc(100vw - 32px));height:calc(100vh - 140px)}
+#carteBox .bts{display:flex;gap:8px}
+#carte .leaflet-control-attribution{font-size:8.5px;line-height:1.3;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#voirCarte,#grandeCarte{border:0;border-radius:999px;padding:7px 14px;min-height:36px;font-weight:700;font-size:13px;cursor:pointer;background:var(--ink);color:var(--y);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#grandeCarte{background:#fff;color:var(--ink)}
+#voirCarte:focus-visible,#grandeCarte:focus-visible{outline:3px solid var(--bleu);outline-offset:2px}
+/* Grand écran : la carte devient une colonne à droite, toujours visible (demande explicite) */
+@media (min-width:1280px){
+  .main{flex-direction:row}
+  #liste{padding-bottom:16px}
+  #carteBox{position:static;flex:0 0 clamp(380px,36vw,720px);display:block;padding:12px 16px 16px 0;background:#fafafa}
+  #carteBox #carte,#carteBox:not(.ouverte) #carte,#carteBox.grande #carte{display:block;width:100%;height:100%;border:1px solid var(--line);box-shadow:none}
+  #carteBox .bts{display:none}
+}
+
+/* Annonces : une par ligne, carrousel de photos à gauche, infos et avis à droite */
+.ann{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;scroll-margin:12px;transition:box-shadow .15s;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr)}
+@media (max-width:900px){.ann{grid-template-columns:minmax(0,1fr)}}
+.car{position:relative;height:230px;background:#e9ecef}
+@media (max-width:900px){.car{height:200px}}
+/* Toujours affichée en entier (plus de clic pour agrandir : demande explicite) */
+.ann .resume{display:none}
+/* Liste resserrée (demande : « liste plus petite ») : notes des deux sur une ligne, titre d'origine sur une ligne */
+.ann .avis .detail{display:flex;flex-wrap:wrap;gap:2px 18px}
+.ann .act{display:flex}
+.piste{display:flex;gap:3px;height:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.piste::-webkit-scrollbar{display:none}
+.piste img{height:100%;width:auto;max-width:none;flex:none;scroll-snap-align:start;cursor:zoom-in;background:#dde1e4;display:block}
+.car .fl{position:absolute;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:var(--ink);font-size:24px;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25);display:grid;place-items:center}
+.car .fl.g{left:10px}.car .fl.d{right:10px}
+.car .agr{position:absolute;right:10px;bottom:10px;border:0;border-radius:999px;padding:6px 12px;background:rgba(18,26,33,.82);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
+.car .fl:focus-visible,.car .agr:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.car .sansph{height:100%;display:grid;place-items:center;color:var(--mut);font-size:14px}
+/* Visionneuse plein écran */
+#visio{position:fixed;inset:0;z-index:3000;background:rgba(10,14,18,.94);display:grid;grid-template-rows:auto 1fr;color:#fff}
+#visio[hidden]{display:none}
+#visio .haut{display:flex;align-items:center;gap:12px;padding:12px 16px;font-weight:700}
+#visio .haut span{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#visio .zone{position:relative;display:grid;place-items:center;min-height:0;overflow:hidden;padding:0 64px 24px}
+/* hauteur bornée sur la fenêtre (pas en %) : sinon une photo en hauteur dépasse de l'écran (Safari) */
+#visio img{max-width:100%;max-height:calc(100vh - 90px);max-height:calc(100dvh - 90px);width:auto;height:auto;object-fit:contain;border-radius:6px}
+#visio button{border:0;cursor:pointer;color:var(--ink);background:#fff;font-weight:800}
+#visio .x{border-radius:999px;padding:8px 14px;font-size:14px}
+#visio .fl{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:50%;font-size:28px;line-height:1}
+#visio .fl.g{left:10px}#visio .fl.d{right:10px}
+#visio button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+@media (max-width:600px){#visio .zone{padding:0 8px 16px}#visio .fl{width:40px;height:40px;font-size:22px;background:rgba(255,255,255,.85)}}
+.ann.survol{box-shadow:0 0 0 3px var(--y)}
+.ann.sel{box-shadow:0 0 0 4px var(--y),0 0 0 6px var(--ink)}
+.ann .bd{padding:10px 14px 10px;display:flex;flex-direction:column}
+.ann .bd .act{margin-top:auto;padding-top:6px}
+.ann .top{display:flex;gap:10px;align-items:flex-start}
+.ann h3{margin:0;font-size:17px;line-height:1.2;flex:1}
+.ann .prix{font-weight:800;font-size:22px;white-space:nowrap;font-stretch:110%;text-align:right;line-height:1.1}
+.ann .prix small{display:block;font-size:11.5px;font-weight:600;color:var(--mut);font-stretch:100%}
+.infos{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:6px;font-size:12.5px;color:var(--mut)}
+.infos .tag{color:var(--ink)}
+.ann .meta{color:var(--mut);font-size:12.5px;align-self:center;margin-right:2px}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.tag{background:var(--card);border-radius:6px;padding:2px 7px;font-size:12.5px}
+.crits{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.crit{border-radius:999px;padding:2px 9px;font-size:12.5px;font-weight:700}
+.crit.oui{background:#d9f2e3;color:#0f6b38}
+.crit.non{background:var(--card);color:#8a949c;font-weight:600}
+button.crit{border:1px dashed transparent;cursor:pointer;font-family:inherit;line-height:inherit}
+button.crit:hover{border-color:currentColor}
+button.crit.non{border-color:#c9cfd4;border-style:dashed}
+button.crit:focus-visible{outline:3px solid var(--bleu);outline-offset:1px}
+
+.tag.ok{background:#d7f0df}.tag.moy{background:#fff1a8}.tag.non{background:#f8d2ce}
+/* Notes et commentaires */
+.avis{margin-top:6px;border-top:1px solid var(--line);padding-top:6px;display:grid;gap:4px;font-size:13px}
+.pers{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.pers .qui{font-weight:700}
+.notes{align-items:center}
+.lect{font-size:15px;letter-spacing:1px;color:#c98a00}
+.lect.rien{font-size:13px;letter-spacing:0;color:var(--mut)}
+.et{border:0;background:none;padding:0;font-size:19px;line-height:1;cursor:pointer;color:#d3d8dc;min-width:22px;min-height:28px}
+.et.on{color:#e09b00}
+.et:hover{transform:scale(1.12)}
+.et:focus-visible,.avis textarea:focus-visible{outline:3px solid var(--bleu);outline-offset:1px;border-radius:4px}
+.avis textarea{width:100%;min-height:56px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:14px;background:#fff}
+.etat{font-size:12.5px;color:var(--mut)}
+.etat.ok{color:var(--vert);font-weight:700}
+.etat.err{color:#b3261e;font-weight:700}
+.coms{display:grid;gap:6px;font-size:13px}
+.coms .bloc{display:grid;grid-template-columns:auto 1fr;gap:0 10px;align-items:baseline}
+.coms .bloc .qui{font-weight:700}
+.coms ul{margin:0;padding-left:16px;display:grid;gap:1px}
+.coms li::marker{color:var(--mut)}
+.coms .txt{white-space:pre-wrap}
+.coms li .outils{opacity:0;transition:opacity .12s;margin-left:2px;white-space:nowrap}
+.coms li:hover .outils,.coms li:focus-within .outils{opacity:1}
+@media (hover:none){.coms li .outils{opacity:1}}
+.coms li.edit{list-style:none;margin-left:-16px}
+.coms li.edit textarea{width:100%}
+.coms .pied{display:flex;align-items:center;gap:10px;min-height:22px}
+.coms .etat{font-size:12px}
+.coms button.ajout{border:1px dashed #c9cfd4;background:#fff;border-radius:999px;height:22px;padding:0 9px;cursor:pointer;color:var(--mut);font-weight:700;font-size:12px}
+.coms button.ajout:hover{color:var(--ink);border-color:var(--ink);border-style:solid}
+.coms button.ajout:focus-visible{outline:3px solid var(--bleu);outline-offset:1px}
+.coms button.edit{border:0;background:none;cursor:pointer;color:var(--mut);font-size:14px;padding:0 3px;line-height:1}
+.coms button.edit:hover{color:var(--ink)}
+.coms button.suppr:hover{color:#b3261e}
+.coms button.edit:focus-visible{outline:3px solid var(--bleu);outline-offset:1px;border-radius:4px}
+
+.act{display:flex;gap:10px;align-items:center;margin-top:6px;font-size:13px;flex-wrap:wrap}
+.act a,.act button{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:#fff;color:var(--ink);font-weight:700;font-size:12.5px;text-decoration:none;cursor:pointer;font-family:inherit}
+.act a{border:0;padding:0;background:none;color:var(--bleu);font-weight:600;font-size:12.5px}
+.act a:hover{text-decoration:underline}
+.act button:hover{border-color:var(--ink)}
+.act button.ret{color:var(--mut);margin-left:auto;border-color:transparent}
+.act button.ret:hover{color:#b3261e;border-color:#e3b4af}
+.act button.ret.remettre{color:var(--vert)}
+.ann .raison{margin:0 0 6px;font-size:21px;font-weight:800;line-height:1.2;color:#b3261e}
+.retrait{display:grid;gap:8px;margin-top:10px;padding:12px;border-radius:10px;background:#fdecea}
+.retrait label{font-weight:800}
+.retrait .choix{display:flex;flex-wrap:wrap;gap:6px}
+.retrait .choix button{border:1px solid #e3b4af;background:#fff;border-radius:999px;padding:5px 11px;cursor:pointer;font-weight:600}
+.retrait .choix button:hover{background:#b3261e;color:#fff;border-color:#b3261e}
+.retrait input{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+.retrait input.manque{border-color:#b3261e;outline:2px solid #b3261e}
+.retrait .ok{display:flex;gap:10px}
+.retrait .ok button{border:0;border-radius:8px;padding:7px 14px;font-weight:700;cursor:pointer;background:var(--card)}
+.retrait .ok .go{background:#b3261e;color:#fff}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2500;background:var(--ink);color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3);font-weight:600;max-width:calc(100vw - 32px)}
+#toast[hidden]{display:none}
+#toast button{border:0;border-radius:8px;padding:6px 12px;background:var(--y);color:var(--ink);font-weight:800;cursor:pointer}
+#toast button[hidden]{display:none}
+details.txt{margin-top:8px;font-size:13px}
+details.txt summary{cursor:pointer;color:var(--mut)}
+details.txt p{margin:6px 0 0;white-space:pre-wrap}
+.ann.brut{display:block}
+.vide{margin:auto;max-width:420px;text-align:center;padding:30px 10px;color:var(--mut)}
+.vide b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+
+/* Carte */
+.pin{background:var(--ink);color:#fff;border:2px solid #fff;border-radius:999px;padding:2px 7px;font:700 12px/1.3 Archivo,system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);transform:translate(-50%,-50%);display:inline-block}
+.pin.on{background:var(--y);color:var(--ink);border-color:var(--ink);transform:translate(-50%,-50%) scale(1.15)}
+.pin .nt{color:var(--y);margin-left:4px}
+.pin.on .nt{color:var(--ink)}
+.leaflet-div-icon{background:none;border:0}
+#msg{font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Appart Berlin <small id="sous">Lecture du Google Sheet…</small></h1>
+</header>
+<div class="onglets" id="bar" role="tablist" hidden>
+  <button type="button" role="tab" data-onglet="nouvelles" aria-selected="true">Nouvelles <span class="n" id="nNouv"></span></button>
+  <button type="button" role="tab" data-onglet="toutes" aria-selected="false">Toutes <span class="n" id="nToutes"></span></button>
+  <button type="button" role="tab" data-onglet="retirees" aria-selected="false">Retirées <span class="n" id="nRet"></span></button>
+</div>
+<div class="main">
+  <div id="liste"><div class="vide"><b>Chargement de la liste…</b><br><br><span id="msg"></span></div></div>
+  <div id="carteBox">
+    <div id="carte" role="region" aria-label="Carte des annonces"></div>
+    <div class="bts">
+      <button id="grandeCarte" type="button" aria-controls="carte" aria-pressed="false">⤢ Agrandir</button>
+      <button id="voirCarte" type="button" aria-controls="carte">Masquer la carte</button>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status" hidden><span id="toastTxt"></span><button type="button" id="toastAnnuler">Annuler</button></div>
+<div id="visio" role="dialog" aria-modal="true" aria-label="Photos de l'annonce" hidden>
+  <div class="haut"><span id="visioTitre"></span><span id="visioNum" style="margin:0"></span><button type="button" class="x" id="visioFermer">✕ Fermer</button></div>
+  <div class="zone"><img id="visioImg" alt=""><button type="button" class="fl g" id="visioPrec" aria-label="Photo précédente">‹</button><button type="button" class="fl d" id="visioSuiv" aria-label="Photo suivante">›</button></div>
+</div>
+
+<!-- En local : moi.js n'existe que sur le Mac d'Alexis (window.APPART_MOI = 'Alexis'). En ligne : adresse#alexis (voir plus bas). -->
+<script src="moi.js" onerror="this.remove()"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (v) => {
+    if (v === '' || v == null) return null;
+    if (typeof v === 'number') return v;
+    let t = String(v).replace(/[^\d,.-]/g, '');
+    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+    else if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else t = t.replace(',', '.');
+    const n = Number(t);
+    return t === '' || isNaN(n) ? null : n;
+  };
+  const euros = (n) => n == null ? '' : Math.round(n).toLocaleString('fr-FR') + ' €';
+  const httpsUrl = (u) => (/^https:\/\//.test(String(u || '')) ? String(u) : '');
+
+  // Script Google attaché au Sheet (le même que l'extension : SCRIPT_URL dans extension/colonnes.js)
+  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzY2AFR8TBgtv-slWiZFEqH6wRh6ueSm4BFUXd9P-TJcJpWe7tDNkYzN_d6WME5JIdcpQ/exec';
+  const PERS = { Alexis: ['na', 'notesA'], Camille: ['nc', 'notesC'] }; // champ note, champ commentaire
+  // Qui utilise le site : Camille par défaut. Alexis : moi.js (en local, seulement sur son Mac), ou ouvrir une fois
+  // l'adresse suivie de #alexis (en ligne) : retenu sur cet appareil ; #camille l'oublie.
+  const MOI = (() => {
+    if (PERS[window.APPART_MOI]) return window.APPART_MOI;
+    try {
+      const h = location.hash.toLowerCase();
+      if (h === '#alexis') localStorage.setItem('appart-moi', 'Alexis');
+      if (h === '#camille') localStorage.removeItem('appart-moi');
+      if (h === '#alexis' || h === '#camille') history.replaceState(null, '', location.pathname + location.search);
+      return PERS[localStorage.getItem('appart-moi')] ? localStorage.getItem('appart-moi') : 'Camille';
+    } catch (e) { return location.hash.toLowerCase() === '#alexis' ? 'Alexis' : 'Camille'; }
+  })();
+  const brouillons = new Map(); // id → commentaire en cours de saisie
+  const recents = new Map();    // id → valeurs enregistrées depuis le site, le temps que l'export du Sheet suive
+  let source = { nom: '', quand: 0 };
+
+  let annonces = [];
+  let carte = null, couche = null;
+  const pins = new Map();
+
+  // ---------- Lecture de l'Excel
+  function lireClasseur(buf, nom) {
+    if (!window.XLSX) throw new Error("La bibliothèque Excel n'a pas pu se charger (connexion internet ?).");
+    const wb = typeof buf === 'string' ? XLSX.read(buf, { type: 'string', raw: true }) : XLSX.read(buf, { type: 'array', cellDates: true });
+    const ws = wb.Sheets['Annonces'] || wb.Sheets[wb.SheetNames[0]];
+    return depuisLignes(XLSX.utils.sheet_to_json(ws, { defval: '', raw: true }));
+  }
+  function depuisLignes(lignes) {
+    return lignes.filter((r) => String(r['ID'] || r['Lien'] || '').trim()).map((r, i) => {
+      const c = String(r['Coordonnées'] || '').match(/(-?\d+(?:[.,]\d+)?)\s*[,;]\s*(-?\d+(?:[.,]\d+)?)/);
+      const lat = c ? Number(c[1].replace(',', '.')) : null, lng = c ? Number(c[2].replace(',', '.')) : null;
+      const loyer = num(r['Loyer €/mois']), surface = num(r['Surface m²']);
+      const na = num(r['Note Alexis']), nc = num(r['Note Camille']);
+      const notes = [na, nc].filter((x) => x != null);
+      return {
+        i, id: String(r['ID'] || ''), site: r['Site'], titre: String(r['Titre'] || ''), quartier: r['Quartier'], loyer, surface,
+        pieces: r['Pièces'], chambres: r['Chambres'], etage: r['Étage'], balcon: r['Balcon/terrasse'], ascenseur: r['Ascenseur'],
+        bureau: r['Bureau'], meuble: r['Meublé'], dispo: r['Dispo à partir de'], dmin: r['Durée min (mois)'], dmax: r['Durée max (mois)'],
+        charges: r['Charges'], caution: r['Caution'], adresse: r['Adresse'], lien: httpsUrl(r['Lien']),
+        photos: String(r['Photos'] || '').split(/\s+/).map(httpsUrl).filter(Boolean),
+        retiree: String(r['Statut'] || '').trim() === 'Écarté', // « Retirer » sur le site = Statut Écarté dans le Sheet
+        raison: String(r['Raison retrait'] || '').trim(),
+        na, nc, moy: notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null,
+        lumineux: r['Lumineux ?'], travail: r['2 espaces de travail ?'], visite: r['Date de visite'], dossier: r['Dossier envoyé'],
+        notesA: r['Notes Alexis'], notesC: r['Notes Camille'], notesDoc: r['Notes (Doc)'],
+        lat: lat != null && !isNaN(lat) ? lat : null, lng: lng != null && !isNaN(lng) ? lng : null,
+      };
+    });
+  }
+
+  const majMoy = (a) => { const n = [a.na, a.nc].filter((x) => x != null); a.moy = n.length ? n.reduce((x, y) => x + y, 0) / n.length : null; };
+  function sauverCache() {
+    try { localStorage.setItem('appart-berlin', JSON.stringify({ nom: source.nom, quand: source.quand, annonces })); } catch (e) { /* stockage plein ou bloqué */ }
+  }
+  async function charger(buf, nom) {
+    try {
+      annonces = Array.isArray(buf) ? depuisLignes(buf) : lireClasseur(buf, nom);
+      // L'export du Sheet peut avoir un peu de retard : on garde ce qu'on vient d'enregistrer
+      recents.forEach((o, id) => {
+        if (Date.now() - o.quand > 10 * 60 * 1000) { recents.delete(id); return; }
+        const a = annonces.find((x) => x.id === id);
+        if (a) { Object.keys(o).forEach((k) => { if (k !== 'quand') a[k] = o[k]; }); majMoy(a); }
+      });
+      source = { nom, quand: Date.now() };
+      sauverCache();
+      afficherTout(nom, source.quand);
+    } catch (e) {
+      $('msg').textContent = 'Lecture impossible : ' + e.message;
+    }
+  }
+
+  // ---------- Lecture du Google Sheet (en dur)
+  // Le Sheet doit être partagé « Tous les utilisateurs disposant du lien : lecteur ».
+  const SHEET_CSV = 'https://docs.google.com/spreadsheets/d/1Rlq0PI1ipe7r-wNw4Bce3nl0QYDaHoF0U2dEe_Zzv3s/export?format=csv&gid=1589779147';
+  let enCours = false;
+  const SHEET_JSONP = SHEET_CSV.replace(/\/export\?format=csv&gid=(\d+)/, '/gviz/tq?gid=$1&headers=1');
+  // Safari bloque fetch depuis un fichier local : on charge alors les données comme un script (JSONP)
+  function jsonp(url) {
+    return new Promise((ok, ko) => {
+      const cb = '__appart' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+      const sc = document.createElement('script');
+      const fin = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
+      const t = setTimeout(() => { fin(); ko(new Error('pas de réponse de Google')); }, 20000);
+      window[cb] = (d) => { fin(); ok(d); };
+      sc.onerror = () => { fin(); ko(new Error('chargement bloqué')); };
+      sc.src = url(cb);
+      document.head.appendChild(sc);
+    });
+  }
+  function lignesGviz(d) {
+    if (!d || d.status === 'error' || !d.table) throw new Error((d && d.errors && d.errors[0] && (d.errors[0].detailed_message || d.errors[0].message)) || 'réponse vide');
+    const cols = d.table.cols.map((c, i) => (c.label || '').trim() || 'col' + i);
+    return d.table.rows.map((r) => {
+      const o = {};
+      cols.forEach((h, i) => { const c = r.c && r.c[i]; o[h] = c == null ? '' : (c.f != null ? c.f : (c.v == null ? '' : c.v)); });
+      return o;
+    });
+  }
+  async function lireSheet(silencieux) {
+    if (enCours) return;
+    // Pas de rafraîchissement automatique pendant qu'on écrit un commentaire
+    if (silencieux && document.activeElement && document.activeElement.matches('#liste textarea')) return;
+    enCours = true;
+    if (!silencieux) $('sous').textContent = 'Lecture du Google Sheet…';
+    try {
+      let lu = false;
+      try {
+        const r = await fetch(SHEET_CSV + '&_=' + Date.now(), { cache: 'no-store' });
+        const texte = await r.text();
+        if (r.ok && !/^\s*</.test(texte)) { await charger(texte, 'Google Sheet'); lu = true; }
+      } catch (e) { /* bloqué (Safari, fichier local) : on passe au plan B */ }
+      if (!lu) await charger(lignesGviz(await jsonp((cb) => SHEET_JSONP + '&tqx=out:json;responseHandler:' + cb + '&_=' + Date.now())), 'Google Sheet');
+    } catch (e) {
+      const m = "Lecture impossible (" + e.message + "). Vérifie la connexion internet et que le Sheet est partagé « Tous les utilisateurs disposant du lien » en lecture.";
+      $('sous').textContent = m; $('msg').textContent = m;
+    } finally { enCours = false; }
+  }
+  setInterval(() => { if (document.visibilityState === 'visible') lireSheet(true); }, 2 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lireSheet(true); });
+
+  // ---------- Recherche et tri
+  // Photo qui ne charge pas (lien expiré, hors ligne) : on la retire
+  $('liste').addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
+  // ---------- Onglets : « Nouvelles » = annonces à compléter, tant qu'Alexis ET Camille n'ont pas chacun mis
+  // une note ou un commentaire (même règle que le « nouveau » de l'extension) ; « Toutes » ; « Retirées » (Statut Écarté).
+  // Les retirées n'apparaissent que dans leur onglet.
+  let onglet = null; // choisi au premier affichage : Nouvelles s'il y en a
+  const aDonneAvis = (a, nom) => a[PERS[nom][0]] != null || !!String(a[PERS[nom][1]] || '').trim();
+  const aCompleter = (a) => !(aDonneAvis(a, 'Alexis') && aDonneAvis(a, 'Camille'));
+  const actives = () => annonces.filter((a) => !a.retiree);
+  function majOnglets() {
+    $('nNouv').textContent = actives().filter(aCompleter).length;
+    $('nToutes').textContent = actives().length;
+    $('nRet').textContent = annonces.length - actives().length;
+    $('bar').querySelectorAll('[data-onglet]').forEach((b) => b.setAttribute('aria-selected', b.dataset.onglet === onglet));
+  }
+  $('bar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-onglet]'); if (!b || b.dataset.onglet === onglet) return;
+    onglet = b.dataset.onglet; majOnglets(); rendre(); $('liste').scrollTop = 0;
+  });
+
+  function visibles() {
+    const nul = (x, haut) => (x == null ? (haut ? Infinity : -Infinity) : x);
+    if (onglet === 'nouvelles') return actives().filter(aCompleter).sort((a, b) => b.i - a.i); // les plus récentes d'abord
+    if (onglet === 'retirees') return annonces.filter((a) => a.retiree).sort((a, b) => b.i - a.i);
+    return actives().sort((a, b) => nul(b.moy) - nul(a.moy) || nul(a.loyer, 1) - nul(b.loyer, 1));
+  }
+
+  // ---------- Rendu de la liste
+  const crit = (lib, v) => {
+    if (!v) return '';
+    const cl = /^oui/i.test(v) ? 'ok' : /^(moyen|bof)/i.test(v) ? 'moy' : /^non/i.test(v) ? 'non' : '';
+    return '<span class="tag ' + cl + '">' + esc(lib) + ' : ' + esc(v) + '</span>';
+  };
+  // En-tête d'une annonce : ce qui compte pour nous (quartier · étage · surface) plutôt que le titre publicitaire
+  const quartierCourt = (q) => String(q || '').replace(/^Bezirk\s+/i, '').replace(/-Ortsteil$/i, '').split(',')[0].trim();
+  function etageDe(a) {
+    const t = String(a.etage || ''), m = t.match(/-?\d+/);
+    if (!m) return null;
+    const n = Number(m[0]), tot = (t.match(/\b(?:of|sur|von|\/)\s*(\d+)/i) || [])[1];
+    const dernier = /top|dach|dernier|penthouse/i.test(t) || (tot != null && n === Number(tot) && n > 0);
+    return { n, tot: tot != null ? Number(tot) : null, dernier };
+  }
+  // Étage précis : « 4ᵉ étage sur 6 », « 5ᵉ étage · dernier », « rez-de-chaussée », « mezzanine »
+  function etageTexte(a) {
+    const e = etageDe(a); if (!e) return '';
+    const base = e.n <= 0 ? (/mezzanine/i.test(a.etage) ? 'mezzanine' : 'rez-de-chaussée') : (e.n === 1 ? '1er' : e.n + 'ᵉ') + ' étage' + (e.tot ? ' sur ' + e.tot : '');
+    return base + (e.dernier ? ' · dernier' : '');
+  }
+  function entete(a) {
+    const sf = a.surface != null ? Math.round(a.surface) + ' m²' : '';
+    const q = quartierCourt(a.quartier);
+    const morceaux = [q && q !== 'Berlin' ? q : '', sf].filter(Boolean);
+    return morceaux.length >= 2 ? morceaux.join(' · ') : a.titre;
+  }
+  // Nos critères en pastilles : vert = oui, gris = non ou inconnu
+  function pastilles(a) {
+    const p = (ok, txt) => '<span class="crit ' + (ok ? 'oui' : 'non') + '">' + (ok && txt[0] !== '☀' ? '✓ ' : '') + esc(txt) + '</span>';
+    const e = etageDe(a), out = [];
+    // vert si haut (4ᵉ et plus, ou dernier étage), gris sinon ; toujours l'étage exact
+    if (e) out.push(p(e.dernier || e.n >= 4, (e.dernier || e.n >= 4 ? '☀ ' : '') + etageTexte(a)));
+    else out.push(p(false, 'étage ?'));
+    // balcon et bureau : modifiables d'un clic (? → oui → non → ?), enregistrés dans le Sheet
+    const modif = (champ, nom, non) => {
+      const v = valeurCritere(a, champ);
+      const txt = v === 'Oui' ? nom : v === 'Non' ? (non || 'pas de ' + nom) : nom + ' ?';
+      return '<button type="button" class="crit ' + (v === 'Oui' ? 'oui' : 'non') + '" data-champ="' + champ + '" title="Changer (? → oui → non)">'
+        + (v === 'Oui' ? '✓ ' : '') + esc(txt) + '</button>';
+    };
+    out.unshift(modif('lumineux', 'lumineux', 'pas assez lumineux')); // notre critère n°1, jugé par nous deux
+    out.push(modif('balcon', 'balcon'), modif('bureau', 'bureau'));
+    return out.join('');
+  }
+  // 'Oui' / 'Non' / '' (inconnu) ; le scrappeur peut écrire « Balcon », « Terrasse »… = oui
+  const valeurCritere = (a, champ) => { const v = String(a[champ] || '').trim(); return !v ? '' : /^non/i.test(v) ? 'Non' : 'Oui'; };
+  async function changerCritere(a, champ) {
+    if (!a.id) return;
+    const avant = a[champ], v = valeurCritere(a, champ), suivant = v === '' ? 'Oui' : v === 'Oui' ? 'Non' : '';
+    a[champ] = suivant; rendre();
+    try {
+      const r = await jsonp((cb) => SCRIPT_URL + '?' + new URLSearchParams({ action: 'avis', id: a.id, qui: MOI, champ, valeur: suivant, callback: cb }));
+      if (!r || !r.ok) throw new Error((r && r.error) || 'réponse vide');
+      const o = recents.get(a.id) || {}; o[champ] = suivant; o.quand = Date.now(); recents.set(a.id, o);
+      sauverCache();
+    } catch (e) {
+      a[champ] = avant; rendre();
+      toast('Pas enregistré (' + e.message + '). Réessaie.');
+    }
+  }
+  const tag = (lib, v, suf) => (v === '' || v == null ? '' : '<span class="tag">' + esc(lib ? lib + ' ' : '') + esc(v) + esc(suf || '') + '</span>');
+  const etoiles = (n) => (n == null ? '<span class="lect rien">pas noté</span>'
+    : '<span class="lect" aria-label="' + n + ' sur 5">' + '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n)) + '</span>');
+
+  function avisHTML(a) {
+    const moi = MOI;
+    // Notes (étoiles) : détaillées quand l'annonce est agrandie, en résumé sinon
+    const ligne = (nom) => {
+      const [kn] = PERS[nom], n = a[kn];
+      if (nom === moi && a.id) {
+        return '<div class="pers"><span class="qui">' + esc(nom) + '</span><span role="group" aria-label="Ta note sur 5">'
+          + [1, 2, 3, 4, 5].map((k) => '<button type="button" class="et' + (n >= k ? ' on' : '') + '" data-note="' + k + '" aria-pressed="' + (n === k) + '" aria-label="' + k + ' sur 5" title="' + (n === k ? 'Retirer la note' : k + ' sur 5') + '">★</button>').join('')
+          + '</span></div>';
+      }
+      return '<div class="pers"><span class="qui">' + esc(nom) + '</span>' + etoiles(n) + '</div>';
+    };
+    // Commentaires : toujours visibles, en liste à puces avec l'auteur ; crayon ✎ pour modifier le sien
+    // Plusieurs commentaires par personne : une ligne de sa case du Sheet = un commentaire (un point de la liste)
+    // Commentaires regroupés par personne : le nom une fois, puis ses commentaires (une ligne de sa case du Sheet chacun).
+    // Les siens : ✎ modifier, ✕ supprimer (avec Annuler), ＋ en ajouter un.
+    const com = (nom) => {
+      const [, kc] = PERS[nom];
+      const bloc = (lis) => '<div class="bloc"><span class="qui">' + esc(nom) + '</span><ul>' + lis + '</ul></div>';
+      if (nom !== moi || !a.id) {
+        const l = lignesCom(a[kc]);
+        return l.length ? bloc(l.map((c) => '<li><span class="txt">' + esc(c) + '</span></li>').join('')) : '';
+      }
+      const ed = enEdition && enEdition.id === a.id ? enEdition : null;
+      const items = ed ? ed.base : lignesCom(a[kc]);
+      const champ = (v) => '<li class="edit"><textarea data-com maxlength="1500" rows="2" placeholder="Ton commentaire…" aria-label="Ton commentaire">' + esc(v) + '</textarea></li>';
+      const lis = items.map((c, k) => (ed && ed.k === k ? champ(ed.v)
+        : '<li><span class="txt">' + esc(c) + '</span><span class="outils">'
+          + '<button type="button" class="edit" data-editer="' + k + '" aria-label="Modifier ce commentaire" title="Modifier">✎</button>'
+          + '<button type="button" class="edit suppr" data-suppr="' + k + '" aria-label="Supprimer ce commentaire" title="Supprimer">✕</button></span></li>'));
+      if (ed && ed.k === items.length) lis.push(champ(ed.v));
+      return items.length || ed ? bloc(lis.join('')) : '';
+    };
+    const ordre = moi === 'Camille' ? ['Camille', 'Alexis'] : ['Alexis', 'Camille'];
+    return '<div class="avis" id="v' + a.i + '"><div class="resume">' + resumeHTML(a) + '</div><div class="detail notes">' + ordre.map(ligne).join('') + '</div>'
+      + '<div class="coms">' + ordre.map(com).join('') + piedComs(a) + '</div></div>';
+  }
+  // Sous les commentaires de vous deux : « ＋ commentaire » (le sien) et l'état d'enregistrement
+  function piedComs(a) {
+    if (!a.id) return '';
+    const ed = enEdition && enEdition.id === a.id, n = lignesCom(brouillons.has(a.id) ? brouillons.get(a.id) : a[PERS[MOI][1]]).length;
+    return '<div class="pied">' + (ed ? '' : '<button type="button" class="ajout" data-editer="' + n + '" aria-label="Ajouter un commentaire" title="Ajouter un commentaire">＋ commentaire</button>')
+      + '<span class="etat" role="status"></span></div>';
+  }
+  function resumeHTML(a) {
+    return (MOI === 'Camille' ? ['Camille', 'Alexis'] : ['Alexis', 'Camille']).map((nom) => {
+      const [kn] = PERS[nom];
+      return '<span><b>' + esc(nom) + '</b> ' + (a[kn] == null ? 'pas noté' : '<span class="nt">★ ' + a[kn] + '</span>') + '</span>';
+    }).join('');
+  }
+  function etat(a, msg, cl) {
+    const e = $('v' + a.i) && $('v' + a.i).querySelector('.etat');
+    if (e) { e.textContent = msg; e.className = 'etat ' + (cl || ''); effacerOk(a, msg, cl); }
+  }
+  // « ✓ Enregistré » s'efface tout seul au bout de 3 s
+  function effacerOk(a, msg, cl) {
+    if (cl !== 'ok') return;
+    setTimeout(() => { const e = $('v' + a.i) && $('v' + a.i).querySelector('.etat'); if (e && e.textContent === msg) e.textContent = ''; }, 3000);
+  }
+  // Supprimer un de ses commentaires (✕), avec Annuler
+  async function supprimerCom(a, k) {
+    const kc = PERS[MOI][1], avant = String(a[kc] || ''), l = lignesCom(avant);
+    l.splice(k, 1);
+    brouillons.delete(a.id);
+    const p = envoyer(a, { com: l.join('\n') });
+    rafraichirAvis(a, 'Enregistrement…');
+    toast('Commentaire supprimé', async () => { const q = envoyer(a, { com: avant }); rafraichirAvis(a, 'Enregistrement…'); await q; rafraichirAvis(a); });
+    await p; rafraichirAvis(a);
+  }
+  let redessin = false; // vrai pendant qu'on remplace la zone d'avis : la sortie du champ qui en résulte n'est pas celle de l'utilisateur
+  function rafraichirAvis(a, msg, cl) {
+    const el = $('v' + a.i); if (!el || !el.isConnected) return;
+    const t = el.querySelector('textarea'), focus = t && document.activeElement === t;
+    redessin = true;
+    try { el.outerHTML = avisHTML(a); } finally { redessin = false; }
+    const n = $('v' + a.i);
+    if (msg) { const e = n.querySelector('.etat'); if (e) { e.textContent = msg; e.className = 'etat ' + (cl || ''); effacerOk(a, msg, cl); } }
+    const t2 = n.querySelector('textarea');
+    if (focus && t2) { t2.focus(); t2.setSelectionRange(t2.value.length, t2.value.length); }
+  }
+
+  // Enregistre la note ou le commentaire dans le Sheet (via le script Google, en JSONP : marche aussi dans Safari).
+  // Le commentaire s'enregistre tout seul (pause dans la frappe ou sortie du champ) : on ne redessine
+  // alors pas le champ, pour ne pas gêner la saisie.
+  async function envoyer(a, ch) {
+    const moi = MOI; if (!a.id) return;
+    const [kn, kc] = PERS[moi], avant = [a[kn], a[kc]];
+    const com = 'com' in ch && !('note' in ch);
+    if ('note' in ch) a[kn] = ch.note === '' ? null : Number(ch.note);
+    if ('com' in ch) a[kc] = ch.com;
+    majMoy(a); majPin(a);
+    const fin = (msg, cl) => {
+      if (com) { etat(a, msg, cl); const r = $('v' + a.i) && $('v' + a.i).querySelector('.resume'); if (r) r.innerHTML = resumeHTML(a); }
+      else rafraichirAvis(a, msg, cl);
+    };
+    fin('Enregistrement…');
+    try {
+      const r = await jsonp((cb) => SCRIPT_URL + '?' + new URLSearchParams({ action: 'avis', id: a.id, qui: moi, ...ch, callback: cb }));
+      if (!r || !r.ok) throw new Error((r && r.error) || 'réponse vide');
+      if ('com' in ch && brouillons.get(a.id) === ch.com) brouillons.delete(a.id);
+      const o = recents.get(a.id) || {};
+      if ('note' in ch) o[kn] = a[kn];
+      if ('com' in ch) o[kc] = a[kc];
+      o.quand = Date.now(); recents.set(a.id, o);
+      sauverCache();
+      fin(brouillons.has(a.id) ? '' : '✓ Enregistré', 'ok');
+      majOnglets();
+    } catch (e) {
+      [a[kn], a[kc]] = avant; majMoy(a); majPin(a);
+      fin('Pas enregistré (' + e.message + ').' + (com ? ' Nouvel essai à la prochaine modification.' : ' Réessaie.'), 'err');
+    }
+  }
+  // Retirer une annonce (ou la remettre) : elle change d'onglet tout de suite, avec « Annuler » pendant quelques secondes
+  let toastMinut = null;
+  function toast(msg, annuler) {
+    $('toastTxt').textContent = msg;
+    $('toastAnnuler').hidden = !annuler;
+    $('toastAnnuler').onclick = () => { $('toast').hidden = true; if (annuler) annuler(); };
+    $('toast').hidden = false;
+    clearTimeout(toastMinut); toastMinut = setTimeout(() => { $('toast').hidden = true; }, 6000);
+  }
+  // Retirer demande une raison (petit formulaire dans l'annonce) ; elle s'affiche en gros dans l'onglet Retirées
+  let retraitId = ''; // annonce dont le formulaire « Pourquoi ? » est ouvert
+  const RAISONS = ['Pas assez lumineux', 'Trop cher', 'Étage trop bas', 'Pas de 2 espaces de travail', 'Quartier', 'Plus disponible'];
+  function formRetrait(a) {
+    return '<form class="retrait" data-retrait><label for="raison' + a.i + '">Pourquoi la retirer ?</label>'
+      + '<div class="choix">' + RAISONS.map((r) => '<button type="button" data-raison="' + esc(r) + '">' + esc(r) + '</button>').join('') + '</div>'
+      + '<input id="raison' + a.i + '" name="raison" maxlength="200" placeholder="Ou écris la raison…" autocomplete="off">'
+      + '<div class="ok"><button type="submit" class="go">Retirer</button><button type="button" data-retrait-annuler>Annuler</button></div></form>';
+  }
+  function demanderRaison(a) {
+    retraitId = a.id; rendre();
+    const i = $('raison' + a.i); if (i) i.focus();
+  }
+  async function retirer(a, oui, sansToast, raison) {
+    if (!a.id) return;
+    const avant = { retiree: a.retiree, raison: a.raison };
+    a.retiree = oui; a.raison = oui ? (raison || '') : '';
+    retraitId = '';
+    rendre(); majOnglets();
+    if (!sansToast) toast(oui ? 'Annonce retirée' : 'Annonce remise dans la liste', () => retirer(a, avant.retiree, true, avant.raison));
+    try {
+      const r = await jsonp((cb) => SCRIPT_URL + '?' + new URLSearchParams({ action: 'avis', id: a.id, qui: MOI, retiree: oui ? '1' : '0', raison: a.raison, callback: cb }));
+      if (!r || !r.ok) throw new Error((r && r.error) || 'réponse vide');
+      const o = recents.get(a.id) || {}; o.retiree = a.retiree; o.raison = a.raison; o.quand = Date.now(); recents.set(a.id, o);
+      sauverCache();
+    } catch (e) {
+      Object.assign(a, avant); rendre(); majOnglets();
+      toast('Pas enregistré (' + e.message + '). Réessaie.');
+    }
+  }
+  $('liste').addEventListener('submit', (e) => {
+    if (!e.target.matches('[data-retrait]')) return;
+    e.preventDefault();
+    const a = annonceDe(e.target), v = e.target.raison.value.trim(), i = e.target.raison;
+    if (!a) return;
+    if (!v) { i.placeholder = 'Choisis ou écris une raison'; i.classList.add('manque'); i.focus(); return; }
+    retirer(a, true, false, v);
+  });
+  // Commentaire en cours de modification : { id, k (n° de ligne ; = nombre de lignes pour un nouveau), base (lignes au départ), v }
+  let enEdition = null;
+  const lignesCom = (c) => String(c || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  function editer(a, k) {
+    const base = lignesCom(brouillons.has(a.id) ? brouillons.get(a.id) : a[PERS[MOI][1]]);
+    enEdition = { id: a.id, k, base, v: base[k] || '' }; rafraichirAvis(a);
+    const t = $('v' + a.i).querySelector('textarea');
+    if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  }
+  const attentes = new Map(); // id → minuterie d'enregistrement du commentaire
+  function enregistrerCom(a) {
+    clearTimeout(attentes.get(a.id)); attentes.delete(a.id);
+    if (!brouillons.has(a.id)) return;
+    const v = brouillons.get(a.id);
+    if (v === String(a[PERS[MOI][1]] || '')) { brouillons.delete(a.id); return; }
+    envoyer(a, { com: v });
+  }
+  const fdate = (d) => {
+    if (d instanceof Date) return isNaN(d) ? '' : d.toLocaleDateString('fr-FR');
+    const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); // 2026-12-17 → 17/12/2026
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : String(d || '');
+  };
+
+  function carteHTML(a) {
+    if (!a.titre) {
+      return '<article class="ann brut" id="a' + a.i + '"><div class="bd">'
+        + '<div class="top"><h3>' + esc(a.site || 'Annonce') + ' · pas encore scrappée</h3></div>'
+        + '<div class="meta">' + esc(a.id) + '</div>'
+        + (a.notesDoc ? '<details class="txt"><summary>Notes du Doc</summary><p>' + esc(a.notesDoc) + '</p></details>' : '')
+        + '<div class="act">' + (a.lien ? '<a href="' + esc(a.lien) + '" target="_blank" rel="noopener">Voir l\'annonce ↗</a>' : '') + '</div></div></article>';
+    }
+    const m2 = a.loyer && a.surface ? Math.round(a.loyer / a.surface) + ' €/m²' : '';
+    const n = a.photos.length;
+    const car = '<div class="car">' + (n
+      ? '<div class="piste">' + a.photos.map((p, k) => '<img loading="lazy" src="' + esc(p) + '" alt="Photo ' + (k + 1) + ' sur ' + n + '" data-photo="' + k + '">').join('') + '</div>'
+        + (n > 1 ? '<button type="button" class="fl g" data-defile="-1" aria-label="Photos précédentes">‹</button><button type="button" class="fl d" data-defile="1" aria-label="Photos suivantes">›</button>' : '')
+        + '<button type="button" class="agr" data-photo="0">⤢ ' + n + ' photo' + (n > 1 ? 's' : '') + '</button>'
+      : '<div class="sansph">Pas de photo</div>') + '</div>';
+    return '<article class="ann' + (a.i === selection ? ' sel' : '') + '" id="a' + a.i + '">' + car
+      + '<div class="bd">' + (a.retiree ? '<p class="raison">✗ ' + esc(a.raison || 'Pas de raison donnée') + '</p>' : '')
+      + '<div class="top"><h3 title="' + esc(a.titre) + '">' + esc(entete(a)) + '</h3><div class="prix">' + euros(a.loyer) + (m2 ? '<small>' + m2 + '</small>' : '') + '</div></div>'
+      + '<div class="crits">' + pastilles(a) + '</div>'
+      + '<div class="infos">' + esc([a.pieces ? a.pieces + ' pièces' : '', fdate(a.dispo) ? 'dispo ' + fdate(a.dispo) : '', a.dmin ? 'min ' + a.dmin + ' mois' : ''].filter(Boolean).join(' · '))
+      + crit('2 espaces', a.travail) + (a.visite ? tag('visite', fdate(a.visite)) : '') + (a.dossier === 'Oui' ? tag('', 'dossier envoyé') : '') + '</div>'
+      + avisHTML(a)
+      + (a.notesDoc ? '<details class="txt"><summary>Notes du Doc</summary><p>' + esc(a.notesDoc) + '</p></details>' : '')
+      + '<div class="act">' + (a.lien ? '<a href="' + esc(a.lien) + '" target="_blank" rel="noopener" title="Ouvrir l\'annonce">' + esc(a.site || 'Annonce') + ' ↗</a>' : '')
+      + (a.id && retraitId !== a.id ? '<button type="button" class="ret' + (a.retiree ? ' remettre' : '') + '" data-retirer>' + (a.retiree ? '↩ Remettre dans la liste' : 'Retirer') + '</button>' : '') + '</div>'
+      + (a.id && retraitId === a.id ? formRetrait(a) : '')
+      + '</div></article>';
+  }
+
+  function rendre() {
+    const L = visibles();
+    const liste = $('liste');
+    liste.innerHTML = L.length ? L.map(carteHTML).join('')
+      : '<div class="vide"><b>' + ({ nouvelles: 'Tout est noté 🎉', retirees: 'Aucune annonce retirée' }[onglet] || 'Aucune annonce') + '</b>'
+        + ({ nouvelles: 'Une annonce reste ici tant que vous n\'avez pas mis, chacun, une note ou un commentaire.',
+          retirees: 'Le bouton « Retirer » d\'une annonce la range ici ; on peut l\'en ressortir.' }[onglet] || '') + '</div>';
+    dessinerCarte(L);
+  }
+
+  const annonceDe = (el) => { const art = el.closest('.ann'); return art ? annonces[Number(art.id.slice(1))] : null; };
+  $('liste').addEventListener('click', (e) => {
+    const ph = e.target.closest('[data-photo]');
+    if (ph) { const a = annonceDe(ph); if (a) ouvrirVisio(a, Number(ph.dataset.photo)); return; }
+    const b = e.target.closest('button'); if (!b) return;
+    const a = annonceDe(b); if (!a) return;
+    if (b.dataset.defile) {
+      const p = b.closest('.car').querySelector('.piste');
+      p.scrollBy({ left: Number(b.dataset.defile) * p.clientWidth * 0.85, behavior: 'smooth' });
+      return;
+    }
+    if (b.dataset.note) {
+      const [kn] = PERS[MOI];
+      envoyer(a, { note: a[kn] === Number(b.dataset.note) ? '' : b.dataset.note });
+    } else if (b.hasAttribute('data-retirer')) { if (a.retiree) retirer(a, false); else demanderRaison(a); }
+    else if (b.dataset.champ) changerCritere(a, b.dataset.champ);
+    else if (b.dataset.raison) retirer(a, true, false, b.dataset.raison);
+    else if (b.hasAttribute('data-retrait-annuler')) { retraitId = ''; rendre(); }
+    else if (b.hasAttribute('data-editer')) editer(a, Number(b.dataset.editer));
+    else if (b.hasAttribute('data-suppr')) supprimerCom(a, Number(b.dataset.suppr));
+  });
+  $('liste').addEventListener('input', (e) => {
+    if (!e.target.matches('textarea[data-com]')) return;
+    const a = annonceDe(e.target), [, kc] = PERS[MOI];
+    if (!a || !kc) return;
+    // le texte complet = les autres lignes + celle qu'on modifie (sans retour à la ligne : une ligne = un commentaire)
+    const ed = enEdition && enEdition.id === a.id ? enEdition : { k: 0, base: [] };
+    ed.v = e.target.value;
+    const l = ed.base.slice(); l[ed.k] = ed.v.replace(/\s*\n\s*/g, ' ').trim();
+    const v = l.filter(Boolean).join('\n');
+    if (v !== String(a[kc] || '')) brouillons.set(a.id, v); else brouillons.delete(a.id);
+    etat(a, '');
+    clearTimeout(attentes.get(a.id));
+    const id = a.id; // la liste peut s'être relue entre-temps : on reprend l'annonce à jour
+    attentes.set(id, setTimeout(() => { const x = annonces.find((y) => y.id === id); if (x) enregistrerCom(x); }, 1200)); // après une pause dans la frappe
+  });
+  // En quittant le champ (ou la page), on enregistre sans attendre
+  // En quittant le champ : on enregistre et on revient à l'affichage du commentaire
+  // On referme le champ après le clic en cours (sinon une étoile ou un ✎ cliqué disparaîtrait sous la souris)
+  let pointeurBas = false;
+  const apresClic = [];
+  document.addEventListener('pointerdown', () => { pointeurBas = true; }, true);
+  document.addEventListener('pointerup', () => { pointeurBas = false; setTimeout(() => apresClic.splice(0).forEach((f) => f()), 0); }, true);
+  $('liste').addEventListener('focusout', (e) => {
+    if (redessin || !e.target.matches('textarea[data-com]')) return;
+    const a = annonceDe(e.target); if (!a) return;
+    enregistrerCom(a);
+    const id = a.id;
+    const fermer = () => {
+      const x = annonces.find((y) => y.id === id); if (!x) return;
+      const el = $('v' + x.i);
+      if (el && el.contains(document.activeElement) && document.activeElement.matches('textarea[data-com]')) return; // revenu dans le champ
+      if (!enEdition || enEdition.id !== id) return;
+      const msg = ((el && el.querySelector('.etat')) || {}).textContent || '';
+      enEdition = null; rafraichirAvis(x, msg, /Pas enregistré/.test(msg) ? 'err' : /✓/.test(msg) ? 'ok' : '');
+    };
+    if (pointeurBas) apresClic.push(fermer); else setTimeout(fermer, 0);
+  });
+  // Échap ou Entrée : fini (Maj+Entrée reste possible mais devient une espace : une ligne = un commentaire)
+  $('liste').addEventListener('keydown', (e) => {
+    if (!e.target.matches('textarea[data-com]')) return;
+    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); e.target.blur(); }
+  });
+  const toutEnregistrer = () => attentes.forEach((t, id) => { const a = annonces.find((x) => x.id === id); if (a) enregistrerCom(a); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') toutEnregistrer(); });
+  window.addEventListener('pagehide', toutEnregistrer);
+  $('liste').addEventListener('mouseover', (e) => { const a = annonceDe(e.target); const i = a ? a.i : -1; if (i !== survole) surligner(i); });
+  $('liste').addEventListener('mouseleave', () => surligner(-1));
+
+  // ---------- Visionneuse plein écran (clic sur une photo ou « ⤢ n photos »)
+  let visio = null; // { a, k }
+  function montrerVisio() {
+    const { a, k } = visio;
+    $('visioImg').src = a.photos[k];
+    $('visioImg').alt = 'Photo ' + (k + 1) + ' sur ' + a.photos.length;
+    $('visioNum').textContent = (k + 1) + ' / ' + a.photos.length;
+    $('visioPrec').hidden = $('visioSuiv').hidden = a.photos.length < 2;
+    [k - 1, k + 1].forEach((j) => { const p = a.photos[(j + a.photos.length) % a.photos.length]; if (p) new Image().src = p; }); // précharge les voisines
+  }
+  function ouvrirVisio(a, k) {
+    if (!a.photos.length) return;
+    visio = { a, k: Math.max(0, Math.min(k || 0, a.photos.length - 1)), retour: document.activeElement };
+    $('visioTitre').textContent = entete(a);
+    montrerVisio();
+    $('visio').hidden = false;
+    $('visioFermer').focus();
+  }
+  function fermerVisio() {
+    if (!visio) return;
+    $('visio').hidden = true; $('visioImg').removeAttribute('src');
+    const r = visio.retour; visio = null;
+    if (r && r.focus) r.focus();
+  }
+  const decaler = (d) => { if (!visio) return; const n = visio.a.photos.length; visio.k = (visio.k + d + n) % n; montrerVisio(); };
+  $('visioPrec').addEventListener('click', () => decaler(-1));
+  $('visioSuiv').addEventListener('click', () => decaler(1));
+  $('visioFermer').addEventListener('click', fermerVisio);
+  $('visio').addEventListener('click', (e) => { if (e.target.classList.contains('zone') || e.target.id === 'visio') fermerVisio(); });
+  document.addEventListener('keydown', (e) => {
+    if (!visio) return;
+    if (e.key === 'Escape') { e.stopImmediatePropagation(); fermerVisio(); }
+    else if (e.key === 'ArrowLeft') decaler(-1);
+    else if (e.key === 'ArrowRight') decaler(1);
+  }, true);
+  let toucheX = null;
+  $('visio').addEventListener('touchstart', (e) => { toucheX = e.touches[0].clientX; }, { passive: true });
+  $('visio').addEventListener('touchend', (e) => {
+    if (toucheX == null) return; const dx = e.changedTouches[0].clientX - toucheX; toucheX = null;
+    if (Math.abs(dx) > 40) decaler(dx < 0 ? 1 : -1);
+  });
+
+  // ---------- Carte
+  function initCarte() {
+    if (carte || !window.L) return;
+    // Sans fondu : sinon les noms d'un zoom plus faible restent affichés (agrandis, flous) sous les nouveaux
+    carte = L.map('carte', { zoomControl: true, fadeAnimation: false }).setView([52.505, 13.42], 12);
+    // Fond de carte Esri « gris clair » (sans clé d'API) : sobre, les grands axes ne ressortent pas
+    const esri = (n) => 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/' + n + '/MapServer/tile/{z}/{y}/{x}';
+    L.tileLayer(esri('World_Light_Gray_Base'), {
+      maxZoom: 18, maxNativeZoom: 16,
+      attribution: 'Fond de carte &copy; Esri &mdash; sources : Esri, HERE, Garmin, OpenStreetMap et contributeurs',
+    }).addTo(carte);
+    L.tileLayer(esri('World_Light_Gray_Reference'), { maxZoom: 18, maxNativeZoom: 16 }).addTo(carte); // noms des rues et quartiers
+    couche = L.layerGroup().addTo(carte);
+  }
+
+  let derniersPts = [];
+  const carteCachee = () => !$('carteBox').classList.contains('ouverte');
+  function ouvrirCarte(ouvrir) {
+    $('carteBox').classList.toggle('ouverte', ouvrir);
+    $('voirCarte').setAttribute('aria-expanded', ouvrir);
+    $('voirCarte').textContent = ouvrir ? 'Masquer la carte' : 'Carte';
+    if (ouvrir && carte) { carte.invalidateSize(); if (derniersPts.length) carte.fitBounds(derniersPts, { padding: [24, 24], maxZoom: 14 }); }
+  }
+  $('voirCarte').addEventListener('click', () => ouvrirCarte(carteCachee()));
+  function agrandirCarte(grande) {
+    $('carteBox').classList.toggle('grande', grande);
+    $('grandeCarte').setAttribute('aria-pressed', grande);
+    $('grandeCarte').textContent = grande ? '⤡ Réduire' : '⤢ Agrandir';
+    if (carte) { carte.invalidateSize(); if (derniersPts.length) carte.fitBounds(derniersPts, { padding: [40, 40], maxZoom: 15 }); }
+  }
+  $('grandeCarte').addEventListener('click', () => agrandirCarte(!$('carteBox').classList.contains('grande')));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('carteBox').classList.contains('grande')) agrandirCarte(false); });
+  ouvrirCarte(window.innerWidth > 820); // sur téléphone, la carte reste fermée au départ
+  // passage colonne ↔ fenêtre flottante (grand écran) : Leaflet doit recalculer sa taille
+  matchMedia('(min-width:1280px)').addEventListener('change', (m) => {
+    if (m.matches) { ouvrirCarte(true); agrandirCarte(false); }
+    if (carte) { carte.invalidateSize(); if (derniersPts.length) carte.fitBounds(derniersPts, { padding: [24, 24], maxZoom: 14 }); }
+  });
+
+  function dessinerCarte(L_) {
+    initCarte();
+    if (!carte) return;
+    couche.clearLayers(); pins.clear();
+    const pts = [];
+    L_.filter((a) => a.lat != null).forEach((a) => {
+      const ic = L.divIcon({ className: '', html: '<span class="pin">' + libelle(a) + '</span>', iconSize: [0, 0] });
+      const m = L.marker([a.lat, a.lng], { icon: ic, keyboard: true, title: entete(a) });
+      m.on('click', () => choisir(a, false));
+      m.on('mouseover', () => surligner(a.i));
+      m.on('mouseout', () => surligner(-1));
+      m.addTo(couche); pins.set(a.i, m); pts.push([a.lat, a.lng]);
+    });
+    etatPins();
+    derniersPts = pts;
+    carte.invalidateSize();
+    if (pts.length) carte.fitBounds(pts, { padding: [24, 24], maxZoom: 14 });
+  }
+
+  // Repère : loyer + note moyenne ; en jaune s'il est sélectionné ou survolé (dans la liste ou sur la carte)
+  const libelle = (a) => esc(a.loyer ? euros(a.loyer) : (a.site || '?'))
+    + (a.moy != null ? '<span class="nt">★ ' + (Math.round(a.moy * 10) / 10).toLocaleString('fr-FR') + '</span>' : '');
+  const pinDe = (i) => { const m = pins.get(i), el = m && m.getElement && m.getElement(); return el && el.querySelector('.pin'); };
+  function majPin(a) { const p = pinDe(a.i); if (p) p.innerHTML = libelle(a); }
+  let selection = -1, survole = -1;
+  function etatPins() {
+    pins.forEach((m, k) => {
+      const on = k === selection || k === survole, p = pinDe(k);
+      if (p) p.classList.toggle('on', on);
+      m.setZIndexOffset(on ? 1000 : 0);
+    });
+  }
+  function surligner(i) {
+    survole = i; etatPins();
+    document.querySelectorAll('.ann.survol').forEach((e) => e.classList.remove('survol'));
+    const el = i >= 0 && $('a' + i); if (el) el.classList.add('survol');
+  }
+  function choisir(a, depuisListe) {
+    selection = a.i;
+    document.querySelectorAll('.ann.sel').forEach((e) => e.classList.remove('sel'));
+    const el = $('a' + a.i); if (el) { el.classList.add('sel'); if (!depuisListe) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    etatPins();
+    const m = pins.get(a.i);
+    if (m && depuisListe && carteCachee()) ouvrirCarte(true);
+    if (m && depuisListe) carte.setView(m.getLatLng(), Math.max(carte.getZoom(), 14));
+  }
+
+  function afficherTout(nom, quand) {
+    const sansCoord = annonces.filter((a) => a.titre && a.lat == null).length;
+    const aScrapper = annonces.filter((a) => !a.titre).length;
+    $('sous').textContent = annonces.length + ' annonces · ' + nom + ' · à jour le ' + new Date(quand).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+      + (aScrapper ? ' · ' + aScrapper + ' pas encore scrappées' : '') + (sansCoord ? ' · ' + sansCoord + ' sans position' : '');
+    $('bar').hidden = false;
+    if (!onglet) onglet = actives().some(aCompleter) ? 'nouvelles' : 'toutes';
+    majOnglets();
+    rendre();
+  }
+
+  // Au démarrage : la dernière liste lue reste affichée
+  initCarte();
+  try {
+    const s = JSON.parse(localStorage.getItem('appart-berlin') || 'null');
+    if (s && s.annonces) { annonces = s.annonces; source = { nom: s.nom, quand: s.quand }; afficherTout(s.nom + ' (dernière lecture)', s.quand); }
+  } catch (e) { /* rien en mémoire */ }
+  lireSheet(false);
+}
+</script>
+</body>
+</html>
